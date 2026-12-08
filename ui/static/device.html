@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PQ-Signal</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- Sign in -->
+<section id="login-view">
+  <div class="login-band"></div>
+  <form class="login-card" id="login-form" autocomplete="off">
+    <h1 class="brand-title">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/>
+      </svg>
+      PQ-Signal
+    </h1>
+    <p class="subtitle">Post-quantum end-to-end encrypted messaging</p>
+    <label class="field"><span>Username</span><input id="username" required></label>
+    <label class="field"><span>Password</span><input id="password" type="password" required></label>
+    <div class="button-row">
+      <button type="submit" class="primary" id="login-button">Log in</button>
+      <button type="button" class="secondary" id="register-button">Create account</button>
+    </div>
+    <p class="error-text" id="login-error"></p>
+    <p class="fine-print">Your private keys never leave this device. They are stored encrypted
+      under your password (scrypt + AES-256-GCM).</p>
+  </form>
+</section>
+
+<!-- The app -->
+<section id="app-view" class="app hidden">
+
+  <aside class="sidebar">
+    <div class="bar">
+      <div class="avatar" id="my-avatar"></div>
+      <div class="grow"><div class="bar-title" id="my-name"></div></div>
+      <button class="icon-button" id="new-chat-button" title="New chat">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+      </button>
+      <button class="icon-button" id="logout-button" title="Log out">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 17v-3H9v-4h7V7l5 5-5 5zM14 2a2 2 0 0 1 2 2v2h-2V4H5v16h9v-2h2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9z"/></svg>
+      </button>
+    </div>
+    <form class="new-chat hidden" id="new-chat-form">
+      <input id="new-chat-input" placeholder="Username to chat with">
+      <button class="small-button" type="submit">Start</button>
+    </form>
+    <div class="contacts" id="contacts"></div>
+  </aside>
+
+  <main class="chat" id="chat-pane">
+    <div class="empty" id="empty-state">
+      <div>
+        <svg width="72" height="72" viewBox="0 0 24 24" fill="#8696a0" aria-hidden="true">
+          <path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/>
+        </svg>
+        <h2>PQ-Signal</h2>
+        <p>Select a chat, or start a new one with the + button.</p>
+        <p>Every message is protected against quantum attackers.</p>
+      </div>
+    </div>
+
+    <div id="chat-view" class="hidden" style="display:flex;flex-direction:column;height:100%">
+      <div class="bar">
+        <div class="avatar" id="peer-avatar"></div>
+        <div class="grow">
+          <div class="bar-title" id="peer-name"></div>
+          <div class="status-line" id="peer-status"></div>
+        </div>
+        <button class="icon-button" id="drawer-button" title="Under the hood">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>
+        </button>
+      </div>
+      <div class="messages" id="messages"></div>
+      <form class="composer" id="composer">
+        <input id="message-input" placeholder="Type a message" autocomplete="off">
+        <button class="send-button" type="submit" title="Send">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 21 23 12 2 3v7l15 2-15 2z"/></svg>
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <aside class="drawer hidden" id="drawer">
+    <div class="bar">
+      <div class="grow">
+        <div class="bar-title">Under the hood</div>
+        <div class="bar-subtitle">What this device did, step by step</div>
+      </div>
+      <button class="icon-button" id="drawer-close" title="Close">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>
+      </button>
+    </div>
+    <div class="tabs" id="drawer-tabs">
+      <button class="tab active" data-tab="handshake">Handshake</button>
+      <button class="tab" data-tab="ratchet">Ratchet</button>
+      <button class="tab" data-tab="confirmation">Confirmation</button>
+      <button class="tab" data-tab="safety">Safety</button>
+    </div>
+    <div class="drawer-tools" id="drawer-tools">
+      <label><input type="checkbox" id="step-mode"> Step mode</label>
+      <button class="small-button hidden" id="next-step">Next step ▸</button>
+      <button class="small-button hidden" id="skip-day">Skip 24 h (demo clock)</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+</section>
+
+<script src="/static/device.js"></script>
+</body>
+</html>

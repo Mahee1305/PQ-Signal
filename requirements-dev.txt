@@ -1,0 +1,10 @@
+# Development and test dependencies (exact versions, tested together).
+-r requirements.txt
+pytest==9.2.0
+ruff==0.17.5
+black==26.10.1
+mypy==2.4.1
+# Independent pure-Python ML-KEM / ML-DSA implementations, used only in tests
+# to cross-check liboqs.
+kyber-py==1.2.0
+dilithium-py==1.5.1

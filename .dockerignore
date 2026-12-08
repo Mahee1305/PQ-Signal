@@ -1,0 +1,10 @@
+.venv
+.liboqs
+.build
+.mypy_cache
+.ruff_cache
+.pytest_cache
+**/__pycache__
+*.db
+client_state
+ui_state

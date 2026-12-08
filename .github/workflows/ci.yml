@@ -1,0 +1,28 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image (cached between runs)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: pq-signal:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Lint (ruff)
+        run: docker run --rm pq-signal:latest ruff check .
+      - name: Format (black)
+        run: docker run --rm pq-signal:latest black --check .
+      - name: Types (mypy --strict)
+        run: docker run --rm pq-signal:latest mypy
+      - name: Tests (pytest)
+        run: docker run --rm pq-signal:latest pytest
+      - name: ProVerif models
+        run: docker run --rm pq-signal:latest python -m proverif.run_models

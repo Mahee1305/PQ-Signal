@@ -1,0 +1,164 @@
+(* PQ-Signal: the handshake, Bob's first ratchet step and Alice's confirmation.
+
+   Symbolic (Dolev-Yao) model. The attacker controls the network.
+
+   Modelling a QUANTUM attacker: Shor's algorithm recovers any X25519 or
+   Ed25519 private key from its public key. So this attacker knows every
+   Diffie-Hellman output and can forge any Ed25519 signature:
+   * Every DH value is computable by the attacker, so DH outputs add no
+     secrecy or authentication against it. The model therefore keeps the
+     classical public keys only as public values, bound into the transcript
+     T, and leaves the DH outputs out of the key derivations. (The real
+     protocol keeps them; that is what protects against a classical attacker.)
+   * Bob's Ed25519 signing key is given to the attacker.
+   * ML-KEM and ML-DSA private keys stay secret, EXCEPT Bob's post-quantum
+     prekey, which is also given to the attacker (a prekey compromise),
+     making the model stronger than strictly needed.
+
+   Queries:
+   1. Alice's first message stays secret.
+   2. Bob's first reply stays secret, even when he replies to an impostor.
+   3. If Bob confirms Alice under transcript T, then Alice really ran the
+      protocol under T and sent the confirmation (injective agreement).
+   4. If Alice accepts Bob's reply under T, then Bob really replied under T.
+   5-6. Reachability: both final events can actually happen, so the
+      agreement results are not vacuously true. *)
+
+free c: channel.
+
+type kemsk.
+type kempk.
+type edsk.
+type edpk.
+type mlsk.
+type mlpk.
+type key.
+
+(* ML-KEM, modelled as encrypting a fresh secret to a public key *)
+fun kempk_of(kemsk): kempk.
+fun kemenc(kempk, bitstring): bitstring.
+reduc forall sk: kemsk, s: bitstring; kemdec(sk, kemenc(kempk_of(sk), s)) = s.
+
+(* Ed25519 and ML-DSA signatures *)
+fun edpk_of(edsk): edpk.
+fun edsign(edsk, bitstring): bitstring.
+reduc forall sk: edsk, m: bitstring; edverify(edpk_of(sk), m, edsign(sk, m)) = true.
+fun mlpk_of(mlsk): mlpk.
+fun mlsign(mlsk, bitstring): bitstring.
+reduc forall sk: mlsk, m: bitstring; mlverify(mlpk_of(sk), m, mlsign(sk, m)) = true.
+
+(* Hashing, key derivation, MAC and authenticated encryption *)
+fun hash(bitstring): bitstring.
+fun kdf_session(bitstring, bitstring): key.
+fun kdf_alice_first_root(key, bitstring): key.
+fun kdf_alice_first_chain(key, bitstring): key.
+fun kdf_bob_first_chain(key, bitstring, bitstring): key.
+fun kdf_bob_first_confirm(key, bitstring, bitstring): key.
+fun message_key(key): key.
+fun mac(key, bitstring): bitstring.
+fun aenc(key, bitstring, bitstring): bitstring.
+reduc forall k: key, m: bitstring, ad: bitstring; adec(k, aenc(k, m, ad), ad) = m.
+
+(* Key-type labels covered by the prekey signatures *)
+const type_signed_prekey: bitstring.
+const type_pq_prekey: bitstring.
+
+free secret_from_alice: bitstring [private].
+free secret_from_bob: bitstring [private].
+
+event AliceStarted(bitstring).
+event AliceAcceptedBob(bitstring).
+event AliceConfirmed(bitstring).
+event BobReplied(bitstring).
+event BobConfirmed(bitstring).
+
+query attacker(secret_from_alice).
+query attacker(secret_from_bob).
+query t: bitstring; inj-event(BobConfirmed(t)) ==> inj-event(AliceConfirmed(t)).
+query t: bitstring; inj-event(AliceAcceptedBob(t)) ==> inj-event(BobReplied(t)).
+query t: bitstring; event(BobConfirmed(t)).
+query t: bitstring; event(AliceAcceptedBob(t)).
+
+(* Alice starts a session with Bob. She holds Bob's genuine identity keys
+   (as verified by the safety number); everything else comes from the network. *)
+let Alice(ik_a_pub: bitstring, ikk_a: kemsk, ik_b_pub: bitstring, ikk_b_pub: kempk,
+          ed_b: edpk, ml_b: mlpk) =
+  in(c, (spk_pub: bitstring, spk_ed: bitstring, spk_ml: bitstring,
+         pq_prekey: kempk, pq_ed: bitstring, pq_ml: bitstring));
+  (* Both halves of both hybrid prekey signatures must verify. *)
+  if edverify(ed_b, (type_signed_prekey, spk_pub), spk_ed) = true then
+  if mlverify(ml_b, (type_signed_prekey, spk_pub), spk_ml) = true then
+  if edverify(ed_b, (type_pq_prekey, pq_prekey), pq_ed) = true then
+  if mlverify(ml_b, (type_pq_prekey, pq_prekey), pq_ml) = true then
+  new ek_pub: bitstring;                        (* Alice's ephemeral X25519 public key *)
+  new ss1: bitstring;
+  new ss2: bitstring;
+  let ct1 = kemenc(pq_prekey, ss1) in           (* CT1: to Bob's PQ prekey *)
+  let ct2 = kemenc(ikk_b_pub, ss2) in           (* CT2: to Bob's ML-KEM identity key *)
+  let t = hash((ik_a_pub, kempk_of(ikk_a), ik_b_pub, ikk_b_pub,
+                spk_pub, pq_prekey, ek_pub, ct1, ct2)) in
+  let sk = kdf_session((ss1, ss2), t) in
+  event AliceStarted(t);
+  new ra_pub: bitstring;                        (* Alice's X25519 ratchet public key *)
+  new ra_kem: kemsk;                            (* Alice's ML-KEM ratchet key: secret *)
+  let root1 = kdf_alice_first_root(sk, t) in
+  let chain1 = kdf_alice_first_chain(sk, t) in
+  out(c, (ik_a_pub, kempk_of(ikk_a), ek_pub, ct1, ct2, ra_pub, kempk_of(ra_kem),
+          aenc(message_key(chain1), secret_from_alice, t)));
+  (* Bob's first chain: an ML-KEM ratchet secret and SS3 from CT3. *)
+  in(c, (rb_pub: bitstring, ct_kem: bitstring, ct3: bitstring, reply: bitstring));
+  let ss_kem = kemdec(ra_kem, ct_kem) in
+  let ss3 = kemdec(ikk_a, ct3) in
+  let step = (rb_pub, ss_kem, ss3, ct_kem, ct3, kempk_of(ikk_a)) in
+  let chain2 = kdf_bob_first_chain(root1, step, t) in
+  let confirmation_key = kdf_bob_first_confirm(root1, step, t) in
+  let reply_plaintext = adec(message_key(chain2), reply, t) in
+  event AliceAcceptedBob(t);
+  event AliceConfirmed(t);
+  out(c, mac(confirmation_key, (t, ct3))).
+
+(* Bob answers any session that claims to come from Alice. *)
+let Bob(ik_b_pub: bitstring, ikk_b: kemsk, spk_pub: bitstring, pq_sk_b: kemsk,
+        ik_a_pub: bitstring, ikk_a_pub: kempk) =
+  in(c, (claimed_ik_a: bitstring, claimed_ikk_a: kempk, ek_pub: bitstring,
+         ct1: bitstring, ct2: bitstring, ra_pub: bitstring, ra_kem_pub: kempk, first: bitstring));
+  if claimed_ik_a = ik_a_pub then
+  if claimed_ikk_a = ikk_a_pub then
+  let ss1 = kemdec(pq_sk_b, ct1) in
+  let ss2 = kemdec(ikk_b, ct2) in
+  let t = hash((ik_a_pub, ikk_a_pub, ik_b_pub, kempk_of(ikk_b),
+                spk_pub, kempk_of(pq_sk_b), ek_pub, ct1, ct2)) in
+  let sk = kdf_session((ss1, ss2), t) in
+  let root1 = kdf_alice_first_root(sk, t) in
+  let chain1 = kdf_alice_first_chain(sk, t) in
+  let first_plaintext = adec(message_key(chain1), first, t) in
+  (* Bob's first step: SS3 goes into his very first sending chain. *)
+  new rb_pub: bitstring;                        (* Bob's X25519 ratchet public key *)
+  new ss_kem: bitstring;
+  new ss3: bitstring;
+  let ct_kem = kemenc(ra_kem_pub, ss_kem) in
+  let ct3 = kemenc(ikk_a_pub, ss3) in           (* CT3: to Alice's ML-KEM identity key *)
+  let step = (rb_pub, ss_kem, ss3, ct_kem, ct3, ikk_a_pub) in
+  let chain2 = kdf_bob_first_chain(root1, step, t) in
+  let confirmation_key = kdf_bob_first_confirm(root1, step, t) in
+  event BobReplied(t);
+  out(c, (rb_pub, ct_kem, ct3, aenc(message_key(chain2), secret_from_bob, t)));
+  in(c, tag: bitstring);
+  if tag = mac(confirmation_key, (t, ct3)) then
+  event BobConfirmed(t).
+
+process
+  new ik_a_pub: bitstring; new ikk_a: kemsk;
+  new ik_b_pub: bitstring; new ikk_b: kemsk;
+  new spk_pub: bitstring; new pq_sk_b: kemsk;
+  new ed_sk_b: edsk; new ml_sk_b: mlsk;
+  (* The quantum attacker knows Bob's Ed25519 key and (prekey compromise) his PQ prekey. *)
+  out(c, (ed_sk_b, pq_sk_b));
+  out(c, (ik_a_pub, kempk_of(ikk_a), ik_b_pub, kempk_of(ikk_b), edpk_of(ed_sk_b), mlpk_of(ml_sk_b)));
+  (* Bob's hybrid-signed prekeys. *)
+  let spk_message = (type_signed_prekey, spk_pub) in
+  let pq_message = (type_pq_prekey, kempk_of(pq_sk_b)) in
+  out(c, (spk_pub, edsign(ed_sk_b, spk_message), mlsign(ml_sk_b, spk_message),
+          kempk_of(pq_sk_b), edsign(ed_sk_b, pq_message), mlsign(ml_sk_b, pq_message)));
+  ( !Alice(ik_a_pub, ikk_a, ik_b_pub, kempk_of(ikk_b), edpk_of(ed_sk_b), mlpk_of(ml_sk_b))
+  | !Bob(ik_b_pub, ikk_b, spk_pub, pq_sk_b, ik_a_pub, kempk_of(ikk_a)) )

@@ -1,0 +1,103 @@
+# The demo website:               docker compose up -d server attacker device-a device-b
+#   then open http://localhost:8081 (one user), http://localhost:8082 (another user)
+#   and http://localhost:8080 (the quantum attacker console)
+# Start the relay server:        docker compose up -d server
+# Run the scripted chat demo:     docker compose run --rm demo
+# Interactive clients:            docker compose run --rm alice register
+#                                 docker compose run --rm bob register
+#                                 docker compose run --rm alice chat bob
+# Checks, simulator, ProVerif:    docker compose run --rm tests | simulator | proverif | bench
+
+x-app: &app
+  build: .
+  image: pq-signal:latest
+
+services:
+  server:
+    <<: *app
+    command: ["uvicorn", "server.app:create_default_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      PQSIGNAL_DATABASE: /data/server.db
+    volumes:
+      - server-data:/data
+    ports:
+      - "8000:8000"
+
+  attacker:
+    <<: *app
+    command: ["uvicorn", "ui.attacker_app:create_default_app", "--factory", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      PQSIGNAL_SERVER_URL: http://server:8000
+    ports:
+      - "8080:8080"
+    depends_on: [server]
+
+  device-a:
+    <<: *app
+    command: ["uvicorn", "ui.device_app:create_default_app", "--factory", "--host", "0.0.0.0", "--port", "8081"]
+    environment:
+      PQSIGNAL_SERVER_URL: http://attacker:8080/relay
+      PQSIGNAL_STATE_DIR: /state
+    volumes:
+      - device-a-state:/state
+    ports:
+      - "8081:8081"
+    depends_on: [attacker]
+
+  device-b:
+    <<: *app
+    command: ["uvicorn", "ui.device_app:create_default_app", "--factory", "--host", "0.0.0.0", "--port", "8082"]
+    environment:
+      PQSIGNAL_SERVER_URL: http://attacker:8080/relay
+      PQSIGNAL_STATE_DIR: /state
+    volumes:
+      - device-b-state:/state
+    ports:
+      - "8082:8082"
+    depends_on: [attacker]
+
+  alice:
+    <<: *app
+    entrypoint: ["python", "-m", "client.cli", "--user", "alice", "--server", "http://server:8000", "--state-dir", "/state"]
+    volumes:
+      - alice-state:/state
+    depends_on: [server]
+    stdin_open: true
+    tty: true
+
+  bob:
+    <<: *app
+    entrypoint: ["python", "-m", "client.cli", "--user", "bob", "--server", "http://server:8000", "--state-dir", "/state"]
+    volumes:
+      - bob-state:/state
+    depends_on: [server]
+    stdin_open: true
+    tty: true
+
+  demo:
+    <<: *app
+    command: ["python", "-m", "client.demo", "--server", "http://server:8000"]
+    depends_on: [server]
+
+  tests:
+    <<: *app
+    command: ["sh", "-c", "ruff check . && black --check . && mypy && pytest"]
+
+  simulator:
+    <<: *app
+    command: ["python", "-m", "simulator", "--all"]
+
+  proverif:
+    <<: *app
+    command: ["python", "-m", "proverif.run_models"]
+
+  bench:
+    <<: *app
+    command: ["python", "-m", "bench.bench"]
+
+volumes:
+  server-data:
+  device-a-state:
+  device-b-state:
+  alice-state:
+  bob-state:
